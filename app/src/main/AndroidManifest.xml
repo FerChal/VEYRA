@@ -5,6 +5,8 @@
     <application
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:label="VEYRA"
+        android:icon="@drawable/veyra_logo"
+        android:roundIcon="@drawable/veyra_logo"
         android:usesCleartextTraffic="false"
         android:allowBackup="false">
 
