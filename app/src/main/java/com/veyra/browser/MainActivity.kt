@@ -20,7 +20,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -30,9 +33,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.net.URLEncoder
 
-private val Night = Color(0xFF080D18)
+private val Night = Color(0xFF070B16)
 private val Panel = Color(0xFF111B2B)
-private val Cyan = Color(0xFF20DDF5)
+private val Cyan = Color(0xFF35E5F5)
+private val GlassBorder = Color.White.copy(alpha = 0.13f)
 private val Muted = Color(0xFF91A4BA)
 
 class MainActivity : ComponentActivity() {
@@ -102,7 +106,7 @@ fun VeyraApp() {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Night)
+                .background(Brush.verticalGradient(listOf(Color(0xFF101A2B), Night, Color(0xFF080D19))))
                 .imePadding()
         ) {
             Row(
@@ -131,7 +135,7 @@ fun VeyraApp() {
                 Surface(
                     shape = CircleShape,
                     color = Panel,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(52.dp).shadow(12.dp, CircleShape).border(1.dp, GlassBorder, CircleShape)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text("V", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 21.sp)
@@ -153,8 +157,10 @@ fun VeyraApp() {
                     placeholder = { Text("جست‌وجو یا واردکردن آدرس", color = Muted) },
                     shape = RoundedCornerShape(18.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Cyan,
-                        unfocusedBorderColor = Color(0xFF29384B),
+                        focusedBorderColor = Cyan.copy(alpha = 0.8f),
+                        unfocusedBorderColor = GlassBorder,
+                        focusedContainerColor = Color.White.copy(alpha = 0.075f),
+                        unfocusedContainerColor = Color.White.copy(alpha = 0.045f),
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
                         cursorColor = Cyan
@@ -183,7 +189,8 @@ fun VeyraApp() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Panel)
+                        .background(Brush.linearGradient(listOf(Color(0xFF24384C), Color(0xFF111B2B))))
+                        .border(1.dp, GlassBorder, RoundedCornerShape(20.dp))
                         .padding(vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
@@ -219,9 +226,9 @@ fun VeyraApp() {
                     )
                     Spacer(Modifier.height(26.dp))
                     Surface(
-                        color = Color(0xFF10283A),
+                        color = Color(0xFF173047),
                         shape = RoundedCornerShape(24.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().shadow(16.dp, RoundedCornerShape(24.dp)).border(1.dp, GlassBorder, RoundedCornerShape(24.dp))
                     ) {
                         Column(Modifier.padding(20.dp)) {
                             Text(
@@ -286,7 +293,8 @@ fun VeyraApp() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Panel)
+                        .background(Brush.linearGradient(listOf(Color(0xFF24384C), Color(0xFF111B2B))))
+                        .border(1.dp, GlassBorder, RoundedCornerShape(20.dp))
                         .padding(vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
@@ -308,9 +316,9 @@ private fun Shortcut(
     onClick: () -> Unit
 ) {
     Surface(
-        modifier = modifier.clickable(onClick = onClick),
-        color = Panel,
-        shape = RoundedCornerShape(18.dp)
+        modifier = modifier.clickable(onClick = onClick).shadow(12.dp, RoundedCornerShape(23.dp)).border(1.dp, GlassBorder, RoundedCornerShape(23.dp)),
+        color = Color(0xFF15263B),
+        shape = RoundedCornerShape(23.dp)
     ) {
         Column(
             modifier = Modifier.padding(vertical = 16.dp),
