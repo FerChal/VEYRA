@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.StrokeCap
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -38,10 +40,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.net.URLEncoder
 
-private val Night = Color(0xFF080D18)
-private val Panel = Color(0xFF142238)
-private val Cyan = Color(0xFF35E5F5)
-private val Muted = Color(0xFF91A4BA)
+private var Night by mutableStateOf(Color(0xFF080D18))
+private var Panel by mutableStateOf(Color(0xFF142238))
+private var Cyan by mutableStateOf(Color(0xFF35E5F5))
+private var Muted by mutableStateOf(Color(0xFF91A4BA))
 
 private enum class BrowserScreen {
     HOME, BROWSER, TABS, BOOKMARKS, HISTORY, SETTINGS
@@ -50,12 +52,14 @@ private enum class BrowserScreen {
 private class BrowserTab(
     val id: Int,
     val webView: WebView,
+    val incognito: Boolean = false,
     title: String = "تب جدید",
     url: String = ""
 ) {
     var title by mutableStateOf(title)
     var url by mutableStateOf(url)
     var loading by mutableStateOf(false)
+    var barsVisible by mutableStateOf(true)
 }
 
 class MainActivity : ComponentActivity() {
@@ -69,6 +73,24 @@ class MainActivity : ComponentActivity() {
 fun VeyraApp() {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val themePrefs = remember {
+        context.getSharedPreferences("veyra_settings", android.content.Context.MODE_PRIVATE)
+    }
+    var themeMode by remember {
+        mutableStateOf(themePrefs.getString("theme_mode", "system") ?: "system")
+    }
+    val systemDark = isSystemInDarkTheme()
+    val useDark = themeMode == "dark" || (themeMode == "system" && systemDark)
+
+    val pageBackground = if (useDark) Color(0xFF080D18) else Color(0xFFF2F4F7)
+    val panelBackground = if (useDark) Color(0xFF142238) else Color(0xFFFFFFFF)
+    val accentColor = if (useDark) Color(0xFF35E5F5) else Color(0xFF087F95)
+    val mutedColor = if (useDark) Color(0xFF91A4BA) else Color(0xFF65717D)
+
+    if (Night != pageBackground) Night = pageBackground
+    if (Panel != panelBackground) Panel = panelBackground
+    if (Cyan != accentColor) Cyan = accentColor
+    if (Muted != mutedColor) Muted = mutedColor
 
     val tabs = remember { mutableStateListOf<BrowserTab>() }
     var activeId by remember { mutableIntStateOf(-1) }
@@ -82,7 +104,7 @@ fun VeyraApp() {
 
     val activeTab = tabs.firstOrNull { it.id == activeId }
 
-    fun createTab(url: String? = null) {
+    fun createTab(url: String? = null, incognito: Boolean = false) {
         if (tabs.size >= 10) {
             screen = BrowserScreen.TABS
             return
@@ -93,7 +115,11 @@ fun VeyraApp() {
 
         val web = WebView(context).apply {
             settings.javaScriptEnabled = javaScriptEnabled
-            settings.domStorageEnabled = true
+            settings.domStorageEnabled = !incognito
+            if (incognito) {
+                settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+                settings.saveFormData = false
+            }
             settings.loadsImagesAutomatically = true
             settings.setSupportZoom(true)
             settings.builtInZoomControls = true
@@ -115,7 +141,8 @@ fun VeyraApp() {
                     tab.url = url.orEmpty()
                     address = tab.url
                     tab.title = view?.title?.takeIf { it.isNotBlank() } ?: tab.url
-                    if (tab.url.isNotBlank()) {
+                    tab.barsVisible = false
+                    if (!tab.incognito && tab.url.isNotBlank()) {
                         BrowserStorage.addHistory(
                             context,
                             BrowserEntry(tab.title, tab.url)
@@ -126,7 +153,12 @@ fun VeyraApp() {
             }
         }
 
-        tab = BrowserTab(id, web)
+        tab = BrowserTab(id, web, incognito)
+        web.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+            if (kotlin.math.abs(scrollY - oldScrollY) > 5) {
+                tab.barsVisible = scrollY <= oldScrollY || scrollY < 16
+            }
+        }
         tabs.add(tab)
         activeId = id
         address = ""
@@ -168,6 +200,10 @@ fun VeyraApp() {
         val wasActive = tab.id == activeId
         (tab.webView.parent as? ViewGroup)?.removeView(tab.webView)
         tab.webView.stopLoading()
+        if (tab.incognito) {
+            tab.webView.clearHistory()
+            tab.webView.clearFormData()
+        }
         tab.webView.destroy()
         tabs.remove(tab)
 
@@ -193,7 +229,7 @@ fun VeyraApp() {
 
     fun toggleBookmark() {
         val tab = activeTab ?: return
-        if (tab.url.isBlank()) return
+        if (tab.incognito || tab.url.isBlank()) return
 
         if (BrowserStorage.isBookmarked(context, tab.url)) {
             BrowserStorage.removeBookmark(context, tab.url)
@@ -225,20 +261,45 @@ fun VeyraApp() {
     }
 
     MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Cyan,
-            background = Night,
-            surface = Panel,
-            onBackground = Color.White,
-            onSurface = Color.White
-        )
+        colorScheme = if (useDark) {
+            darkColorScheme(
+                primary = Cyan,
+                background = Night,
+                surface = Panel,
+                onBackground = Color.White,
+                onSurface = Color.White
+            )
+        } else {
+            lightColorScheme(
+                primary = Cyan,
+                background = Night,
+                surface = Panel,
+                onBackground = Color(0xFF20242A),
+                onSurface = Color(0xFF20242A)
+            )
+        }
     ) {
+        if (screen == BrowserScreen.BROWSER && activeTab != null) {
+            BrowserFullscreenContent(
+                tab = activeTab,
+                address = address,
+                onAddressChange = { address = it },
+                onOpen = { openAddress(it) },
+                onTabs = { screen = BrowserScreen.TABS },
+                onHome = { screen = BrowserScreen.HOME },
+                onBookmark = { toggleBookmark() },
+                onBack = { if (activeTab.webView.canGoBack()) activeTab.webView.goBack() },
+                onForward = { if (activeTab.webView.canGoForward()) activeTab.webView.goForward() },
+                onRefresh = { activeTab.webView.reload() },
+                tabsCount = tabs.size
+            )
+        } else {
         Column(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xFF15243A), Night, Color(0xFF080D18))
+                        listOf(if (useDark) Color(0xFF15243A) else Color(0xFFE5EAF0), Night, Night)
                     )
                 )
                 .imePadding()
@@ -305,8 +366,8 @@ fun VeyraApp() {
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = Cyan,
                         unfocusedBorderColor = Color.White.copy(alpha = 0.15f),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
                         cursorColor = Cyan
                     ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
@@ -368,46 +429,128 @@ fun VeyraApp() {
                             Text("${tabs.size} / 10", color = Cyan)
                         }
                         Spacer(Modifier.height(14.dp))
-                        Button(
-                            onClick = { createTab() },
-                            enabled = tabs.size < 10,
-                            modifier = Modifier.fillMaxWidth()
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("＋ تب جدید")
+                            Button(
+                                onClick = { createTab() },
+                                enabled = tabs.size < 10,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("＋ تب جدید")
+                            }
+                            OutlinedButton(
+                                onClick = { createTab(incognito = true) },
+                                enabled = tabs.size < 10,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("◉ تب ناشناس")
+                            }
                         }
                         Spacer(Modifier.height(12.dp))
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            contentPadding = PaddingValues(bottom = 20.dp)
+                        ) {
                             items(tabs, key = { it.id }) { tab ->
+                                val isActive = tab.id == activeId
                                 Surface(
-                                    color = Panel,
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    color = if (tab.incognito) {
+                                        Color(0xFF252331)
+                                    } else {
+                                        Panel.copy(alpha = 0.88f)
+                                    },
+                                    shape = RoundedCornerShape(24.dp),
+                                    border = BorderStroke(
+                                        if (isActive) 2.dp else 1.dp,
+                                        if (isActive) Cyan else Color.White.copy(alpha = 0.16f)
+                                    ),
+                                    shadowElevation = if (isActive) 8.dp else 3.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { selectTab(tab) }
                                 ) {
-                                    Row(
-                                        Modifier.padding(13.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(
-                                            Modifier.weight(1f).clickable {
-                                                selectTab(tab)
-                                            }
+                                    Column(Modifier.padding(17.dp)) {
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(
-                                                tab.title,
-                                                color = Color.White,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1
-                                            )
-                                            Text(
-                                                tab.url.ifBlank { "صفحه جدید" },
-                                                color = Muted,
-                                                fontSize = 11.sp,
-                                                maxLines = 1
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                            ) {
+                                                Text(
+                                                    if (tab.incognito) "◉" else "▣",
+                                                    color = if (tab.incognito) {
+                                                        Color(0xFFC5B4FF)
+                                                    } else {
+                                                        Cyan
+                                                    },
+                                                    fontSize = 17.sp
+                                                )
+                                                Text(
+                                                    if (tab.incognito) "تب ناشناس" else "تب عادی",
+                                                    color = if (tab.incognito) {
+                                                        Color(0xFFC5B4FF)
+                                                    } else {
+                                                        Cyan
+                                                    },
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                if (isActive) {
+                                                    Surface(
+                                                        color = Cyan.copy(alpha = 0.16f),
+                                                        shape = RoundedCornerShape(20.dp)
+                                                    ) {
+                                                        Text(
+                                                            "فعال",
+                                                            color = Cyan,
+                                                            fontSize = 10.sp,
+                                                            modifier = Modifier.padding(
+                                                                horizontal = 9.dp,
+                                                                vertical = 4.dp
+                                                            )
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            TextButton(onClick = { closeTab(tab) }) {
+                                                Text(
+                                                    "× بستن",
+                                                    color = Color(0xFFFF8585),
+                                                    fontSize = 12.sp
+                                                )
+                                            }
                                         }
-                                        TextButton(onClick = { closeTab(tab) }) {
-                                            Text("بستن", color = Color(0xFFFF7777))
-                                        }
+
+                                        Spacer(Modifier.height(13.dp))
+                                        Text(
+                                            tab.title,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontSize = 17.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                        Spacer(Modifier.height(5.dp))
+                                        Text(
+                                            tab.url.ifBlank { "صفحه جدید؛ هنوز سایتی باز نشده" },
+                                            color = Muted,
+                                            fontSize = 11.sp,
+                                            maxLines = 1
+                                        )
+                                        Spacer(Modifier.height(12.dp))
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .height(3.dp)
+                                                .background(
+                                                    if (isActive) Cyan else Color.White.copy(alpha = 0.10f),
+                                                    RoundedCornerShape(10.dp)
+                                                )
+                                        )
                                     }
                                 }
                             }
@@ -501,6 +644,49 @@ fun VeyraApp() {
                     ) {
                         Text("تنظیمات", fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(16.dp))
+
+                        Text("ظاهر برنامه", color = Cyan, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            listOf(
+                                "light" to "روشن",
+                                "dark" to "تاریک",
+                                "system" to "خودکار"
+                            ).forEach { (mode, title) ->
+                                Surface(
+                                    color = if (themeMode == mode) Cyan.copy(alpha = 0.18f) else Panel,
+                                    shape = RoundedCornerShape(13.dp),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (themeMode == mode) Cyan else Muted.copy(alpha = 0.25f)
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable {
+                                            themeMode = mode
+                                            themePrefs.edit().putString("theme_mode", mode).apply()
+                                        }
+                                ) {
+                                    Box(
+                                        Modifier.padding(vertical = 13.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            title,
+                                            color = if (themeMode == mode) Cyan
+                                                    else MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = if (themeMode == mode) FontWeight.Bold
+                                                         else FontWeight.Normal,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(18.dp))
                         SettingSwitch(
                             title = "فعال بودن JavaScript",
                             description = "برای عملکرد سایت‌های مدرن",
@@ -539,7 +725,7 @@ fun VeyraApp() {
                             Column(Modifier.padding(16.dp)) {
                                 Text("درباره VEYRA", color = Cyan, fontWeight = FontWeight.Bold)
                                 Spacer(Modifier.height(6.dp))
-                                Text("نسخه 0.2.0", color = Color.White)
+                                Text("نسخه 0.2.0", color = MaterialTheme.colorScheme.onSurface)
                                 Text("مرورگر شخصی VEYRA", color = Muted, fontSize = 12.sp)
                             }
                         }
@@ -580,7 +766,7 @@ fun VeyraApp() {
             }
 
             NavigationBar(
-                containerColor = Color(0xFF101B2B),
+                containerColor = Panel,
                 contentColor = Cyan
             ) {
                 NavItem("خانه", "home", screen == BrowserScreen.HOME) {
@@ -600,6 +786,127 @@ fun VeyraApp() {
                 NavItem("تنظیمات", "settings", screen == BrowserScreen.SETTINGS) {
                     screen = BrowserScreen.SETTINGS
                 }
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun BrowserFullscreenContent(
+    tab: BrowserTab,
+    address: String,
+    onAddressChange: (String) -> Unit,
+    onOpen: (String) -> Unit,
+    onTabs: () -> Unit,
+    onHome: () -> Unit,
+    onBookmark: () -> Unit,
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+    onRefresh: () -> Unit,
+    tabsCount: Int
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Night)
+    ) {
+        key(tab.id) {
+            AndroidView(
+                factory = {
+                    (tab.webView.parent as? ViewGroup)?.removeView(tab.webView)
+                    tab.webView
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        if (tab.barsVisible) {
+            Surface(
+                color = Color(0xBFEFF4FA),
+                shape = RoundedCornerShape(32.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.88f)),
+                shadowElevation = 22.dp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 13.dp)
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = address,
+                        onValueChange = onAddressChange,
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
+                        placeholder = {
+                            Text("جست‌وجو یا آدرس سایت", color = Color(0xFF626A73), fontSize = 12.sp)
+                        },
+                        shape = RoundedCornerShape(22.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedContainerColor = Color.White.copy(alpha = 0.24f),
+                            unfocusedContainerColor = Color.White.copy(alpha = 0.17f),
+                            focusedTextColor = Color(0xFF20242A),
+                            unfocusedTextColor = Color(0xFF20242A),
+                            cursorColor = Color(0xFF30343A)
+                        ),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(
+                            onGo = { onOpen(address) }
+                        )
+                    )
+                    TextButton(onClick = onTabs) {
+                        Text("$tabsCount", color = Color(0xFF252A30), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Surface(
+                color = Color(0xBFEFF4FA),
+                shape = RoundedCornerShape(34.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.88f)),
+                shadowElevation = 22.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 17.dp)
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BrowserButton("back", "بازگشت", tab.webView.canGoBack(), onBack)
+                    BrowserButton("forward", "جلو", tab.webView.canGoForward(), onForward)
+                    BrowserButton("refresh", "تازه‌سازی", onClick = onRefresh)
+                    BrowserButton("bookmark", "نشانک", onClick = onBookmark)
+                    BrowserButton("plus", "تب‌ها", onClick = onTabs)
+                    TextButton(onClick = onHome) {
+                        Text("خانه", color = Color(0xFF30363D), fontSize = 11.sp)
+                    }
+                }
+            }
+        } else {
+            Surface(
+                color = Color(0xBFEFF4FA),
+                shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.88f)),
+                shadowElevation = 14.dp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 5.dp)
+                    .clickable { tab.barsVisible = true }
+            ) {
+                Text(
+                    "⌄ نمایش نوارها",
+                    color = Color(0xFF30363D),
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp)
+                )
             }
         }
     }
@@ -623,7 +930,7 @@ private fun HomeContent(
 
         Text(
             "VEYRA",
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurface,
             fontSize = 34.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 4.sp
@@ -651,11 +958,11 @@ private fun HomeContent(
             },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = Cyan,
-                unfocusedBorderColor = Color(0xFF34445A),
-                focusedContainerColor = Color(0xFF17263A),
-                unfocusedContainerColor = Color(0xFF17263A),
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
+                unfocusedBorderColor = Muted.copy(alpha = 0.45f),
+                focusedContainerColor = Panel,
+                unfocusedContainerColor = Panel,
+                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
                 cursorColor = Cyan
             ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
@@ -701,7 +1008,7 @@ private fun Shortcut(
         Box(
             Modifier
                 .size(52.dp)
-                .background(Color(0xFF1B2B40), CircleShape),
+                .background(Panel, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Text(letter, color = Cyan, fontSize = 21.sp, fontWeight = FontWeight.Bold)
@@ -724,7 +1031,7 @@ private fun EntryCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
-                Text(entry.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(entry.title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, maxLines = 1)
                 Spacer(Modifier.height(4.dp))
                 Text(entry.url, color = Muted, fontSize = 11.sp, maxLines = 1)
             }
@@ -757,7 +1064,7 @@ private fun SettingSwitch(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text(title, color = Color.White, fontWeight = FontWeight.Bold)
+                Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                 Text(description, color = Muted, fontSize = 11.sp)
             }
             Switch(checked = checked, onCheckedChange = onChange)
@@ -790,7 +1097,7 @@ private fun RowScope.NavItem(
             selectedTextColor = Cyan,
             unselectedIconColor = Muted,
             unselectedTextColor = Muted,
-            indicatorColor = Color(0xFF20364A)
+            indicatorColor = Panel
         )
     )
 }
