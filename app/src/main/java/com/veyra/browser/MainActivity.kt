@@ -1,6 +1,9 @@
 package com.veyra.browser
 
 import android.os.Bundle
+import android.provider.Settings
+import android.os.Build
+import android.app.role.RoleManager
 import kotlinx.coroutines.delay
 import androidx.compose.ui.window.Dialog
 import android.content.Intent
@@ -790,6 +793,59 @@ fun VeyraApp() {
                         )
                         Spacer(Modifier.height(18.dp))
                         Surface(
+                            color = Color.White.copy(alpha = 0.09f),
+                            shape = RoundedCornerShape(22.dp),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                            shadowElevation = 8.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    try {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                            val roleManager = context.getSystemService(RoleManager::class.java)
+                                            if (roleManager != null &&
+                                                roleManager.isRoleAvailable(RoleManager.ROLE_BROWSER)
+                                            ) {
+                                                if (roleManager.isRoleHeld(RoleManager.ROLE_BROWSER)) {
+                                                    Toast.makeText(context, "VEYRA مرورگر پیش‌فرض است", Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    context.startActivity(
+                                                        roleManager.createRequestRoleIntent(RoleManager.ROLE_BROWSER)
+                                                    )
+                                                }
+                                            } else {
+                                                context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                                            }
+                                        } else {
+                                            context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                                        }
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, "باز کردن تنظیمات برنامه‌های پیش‌فرض ممکن نشد", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                        ) {
+                            Row(
+                                Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "مرورگر پیش‌فرض",
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        "تنظیم VEYRA به‌عنوان مرورگر اصلی دستگاه",
+                                        color = Muted,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                Text("◉", color = Cyan, fontSize = 25.sp)
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Surface(
                             color = Panel,
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -837,9 +893,20 @@ fun VeyraApp() {
                 }
             }
 
-            NavigationBar(
-                containerColor = Panel,
-                contentColor = Cyan
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Night.copy(alpha = 0.18f)
+                            )
+                        )
+                    )
+                    .padding(horizontal = 5.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 NavItem("خانه", "home", screen == BrowserScreen.HOME) {
                     screen = BrowserScreen.HOME
@@ -1797,33 +1864,60 @@ private fun SettingSwitch(
 }
 
 @Composable
-private fun RowScope.NavItem(
+private fun NavItem(
     title: String,
     symbol: String,
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    NavigationBarItem(
-        selected = selected,
-        onClick = onClick,
-        icon = {
-            VeyraGlyph(
-                name = symbol,
-                selected = selected,
-                modifier = Modifier.size(23.dp)
-            )
-        },
-        label = {
-            Text(title, fontSize = 9.sp, maxLines = 1)
-        },
-        colors = NavigationBarItemDefaults.colors(
-            selectedIconColor = Cyan,
-            selectedTextColor = Cyan,
-            unselectedIconColor = Muted,
-            unselectedTextColor = Muted,
-            indicatorColor = Panel
+    Column(
+        modifier = Modifier
+            .width(66.dp)
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(
+            modifier = Modifier.size(if (selected) 52.dp else 48.dp),
+            shape = CircleShape,
+            color = if (selected) {
+                Color(0xFFB8F5FA).copy(alpha = 0.24f)
+            } else {
+                Color.White.copy(alpha = 0.10f)
+            },
+            border = BorderStroke(
+                1.dp,
+                if (selected) Color.White.copy(alpha = 0.82f)
+                else Color.White.copy(alpha = 0.35f)
+            ),
+            shadowElevation = if (selected) 12.dp else 5.dp
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.background(
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (selected) 0.24f else 0.13f),
+                            Color.White.copy(alpha = 0.02f)
+                        )
+                    )
+                )
+            ) {
+                VeyraGlyph(
+                    name = symbol,
+                    selected = selected,
+                    modifier = Modifier.size(23.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            title,
+            fontSize = 9.sp,
+            color = if (selected) Cyan else Muted,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1
         )
-    )
+    }
 }
 
 @Composable
