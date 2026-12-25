@@ -243,6 +243,7 @@ fun VeyraApp() {
                 )
                 .imePadding()
         ) {
+            if (screen != BrowserScreen.HOME) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -321,6 +322,8 @@ fun VeyraApp() {
                 ) {
                     Text("برو")
                 }
+            }
+
             }
 
             when (screen) {
@@ -607,134 +610,80 @@ private fun HomeContent(
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var query by remember { mutableStateOf("") }
+
     Column(
         modifier
+            .fillMaxWidth()
             .verticalScroll(androidx.compose.foundation.rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 22.dp)
+            .padding(horizontal = 22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                modifier = Modifier.size(48.dp),
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF173B50)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text("V", color = Cyan, fontSize = 29.sp, fontWeight = FontWeight.Black)
-                }
-            }
-            Column {
-                Text("VEYRA", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
-                Text("BROWSER EXPERIENCE", color = Muted, fontSize = 9.sp, letterSpacing = 1.5.sp)
-            }
-        }
+        Spacer(Modifier.height(105.dp))
 
-        Spacer(Modifier.height(34.dp))
-
-        Text("فراتر از یک مرورگر.", color = Muted, fontSize = 13.sp)
-        Spacer(Modifier.height(7.dp))
         Text(
-            "دنیای خودت را\nکشف کن.",
+            "VEYRA",
             color = Color.White,
             fontSize = 34.sp,
-            lineHeight = 43.sp,
-            fontWeight = FontWeight.ExtraBold
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 4.sp
         )
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "با VEYRA، مسیر تازه‌ای در دنیای وب بساز.",
-            color = Muted,
-            fontSize = 13.sp
-        )
-
-        Spacer(Modifier.height(27.dp))
-
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        listOf(Color(0xFF16445A), Color(0xFF17283F), Color(0xFF251E42))
-                    ),
-                    RoundedCornerShape(26.dp)
-                )
-                .padding(22.dp)
-        ) {
-            Column {
-                Text("YOUR WEB. YOUR WAY.", color = Cyan, fontSize = 11.sp, letterSpacing = 2.sp)
-                Spacer(Modifier.height(15.dp))
-                Text(
-                    "آمادهٔ کشف چیزهای تازه‌ای؟",
-                    color = Color.White,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(7.dp))
-                Text(
-                    "جست‌وجو کن، بگرد و دنیای موردعلاقه‌ات را پیدا کن.",
-                    color = Color(0xFFB4C7D9),
-                    fontSize = 12.sp,
-                    lineHeight = 20.sp
-                )
-                Spacer(Modifier.height(17.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(7.dp)
-                            .background(Cyan, CircleShape)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("یک تجربهٔ متفاوت از وب", color = Cyan, fontSize = 11.sp)
-                }
-            }
-        }
 
         Spacer(Modifier.height(30.dp))
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("دسترسی سریع", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            Text("SHORTCUTS", color = Muted, fontSize = 9.sp, letterSpacing = 1.2.sp)
-        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = {
+                Text("جست‌وجو یا آدرس سایت", color = Muted, fontSize = 14.sp)
+            },
+            shape = RoundedCornerShape(30.dp),
+            trailingIcon = {
+                TextButton(
+                    onClick = {
+                        if (query.isNotBlank()) onOpen(query)
+                    }
+                ) {
+                    Text("⌕", color = Cyan, fontSize = 25.sp)
+                }
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Cyan,
+                unfocusedBorderColor = Color(0xFF34445A),
+                focusedContainerColor = Color(0xFF17263A),
+                unfocusedContainerColor = Color(0xFF17263A),
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                cursorColor = Cyan
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(
+                onGo = {
+                    if (query.isNotBlank()) onOpen(query)
+                }
+            )
+        )
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(30.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center
+        ) {
             Shortcut("G", "Google", Modifier.weight(1f)) {
                 onOpen("https://www.google.com")
-            }
-            Shortcut("W", "Wikipedia", Modifier.weight(1f)) {
-                onOpen("https://www.wikipedia.org")
             }
             Shortcut("Y", "YouTube", Modifier.weight(1f)) {
                 onOpen("https://m.youtube.com")
             }
-        }
-
-        Spacer(Modifier.height(27.dp))
-
-        Surface(
-            color = Color(0xFF101D2D),
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(17.dp)) {
-                Text("ساخته‌شده برای تو", color = Color.White, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(5.dp))
-                Text(
-                    "تب‌های مستقل، نشانک‌ها و تاریخچه؛ همه در یک فضای یکپارچه.",
-                    color = Muted,
-                    fontSize = 11.sp,
-                    lineHeight = 18.sp
-                )
+            Shortcut("W", "Wikipedia", Modifier.weight(1f)) {
+                onOpen("https://www.wikipedia.org")
             }
         }
 
-        Spacer(Modifier.height(25.dp))
-        Text("VEYRA  •  EXPLORE WITHOUT LIMITS", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
-        Spacer(Modifier.height(15.dp))
+        Spacer(Modifier.height(40.dp))
     }
 }
 
@@ -745,26 +694,20 @@ private fun Shortcut(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Surface(
+    Column(
         modifier = modifier.clickable(onClick = onClick),
-        color = Color(0xFF142238),
-        shape = RoundedCornerShape(19.dp)
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            Modifier.padding(vertical = 17.dp, horizontal = 5.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Box(
+            Modifier
+                .size(52.dp)
+                .background(Color(0xFF1B2B40), CircleShape),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                Modifier
-                    .size(43.dp)
-                    .background(Color(0xFF1B3B50), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(letter, color = Cyan, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(title, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+            Text(letter, color = Cyan, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         }
+        Spacer(Modifier.height(8.dp))
+        Text(title, color = Muted, fontSize = 11.sp)
     }
 }
 
