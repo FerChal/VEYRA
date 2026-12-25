@@ -8,6 +8,7 @@ import android.widget.Toast
 import android.content.Context
 import android.webkit.DownloadListener
 import android.webkit.URLUtil
+import android.webkit.MimeTypeMap
 import android.webkit.CookieManager
 import android.os.Environment
 import android.net.Uri
@@ -50,6 +51,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.net.URLEncoder
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 
 private var Night by mutableStateOf(Color(0xFF080D18))
 private var Panel by mutableStateOf(Color(0xFF142238))
@@ -148,7 +153,7 @@ fun VeyraApp() {
             }
             setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
                 try {
-                    val fileName = URLUtil.guessFileName(
+                    val fileName = resolveDownloadFileName(
                         url,
                         contentDisposition,
                         mimeType
@@ -435,26 +440,12 @@ fun VeyraApp() {
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(
+                SearchSuggestionsField(
                     value = address,
                     onValueChange = { address = it },
+                    onSearch = { openAddress(it) },
                     modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    placeholder = {
-                        Text("جست‌وجو یا واردکردن آدرس", color = Muted)
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Cyan,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.15f),
-                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                        cursorColor = Cyan
-                    ),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(
-                        onGo = { openAddress(address) }
-                    )
+                    placeholder = "جست‌وجو یا واردکردن آدرس"
                 )
                 Spacer(Modifier.width(7.dp))
                 Button(
@@ -888,6 +879,47 @@ private fun BrowserFullscreenContent(
     tabsCount: Int
 ) {
     var showDownloads by remember(tab.id) { mutableStateOf(false) }
+    var showTranslationMenu by remember(tab.id) { mutableStateOf(false) }
+    var translated by remember(tab.id) { mutableStateOf(false) }
+    var translating by remember(tab.id) { mutableStateOf(false) }
+    var translationMessage by remember(tab.id) { mutableStateOf("") }
+    var translationLanguage by remember(tab.id) { mutableStateOf("fa") }
+
+    LaunchedEffect(translating) {
+        if (translating) {
+            var finished = false
+            repeat(300) {
+                val status = readTranslationStatus(tab.webView)
+                when (status) {
+                    "success" -> {
+                        translated = true
+                        translating = false
+                        translationMessage = "ترجمه انجام شد"
+                        finished = true
+                    }
+                    "error" -> {
+                        translated = false
+                        translating = false
+                        translationMessage = "ترجمه ناموفق بود؛ اتصال اینترنت را بررسی کن"
+                        finished = true
+                    }
+                }
+                if (finished) return@LaunchedEffect
+                delay(400)
+            }
+            if (!finished) {
+                translating = false
+                translationMessage = "زمان ترجمه بیش از حد طول کشید"
+            }
+        }
+    }
+
+    LaunchedEffect(tab.url) {
+        translated = false
+        translating = false
+        translationMessage = ""
+        showTranslationMenu = false
+    }
 
     Box(
         Modifier
@@ -906,10 +938,10 @@ private fun BrowserFullscreenContent(
 
         if (tab.barsVisible) {
             Surface(
-                color = Color(0xBFEFF4FA),
-                shape = RoundedCornerShape(32.dp),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.88f)),
-                shadowElevation = 22.dp,
+                color = Color(0xA8E5F1F8),
+                shape = RoundedCornerShape(36.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.68f)),
+                shadowElevation = 18.dp,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
@@ -920,29 +952,14 @@ private fun BrowserFullscreenContent(
                     Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedTextField(
+                    SearchSuggestionsField(
                         value = address,
                         onValueChange = onAddressChange,
+                        onSearch = onOpen,
                         modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
-                        placeholder = {
-                            Text("جست‌وجو یا آدرس سایت", color = Color(0xFF626A73), fontSize = 12.sp)
-                        },
-                        shape = RoundedCornerShape(22.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color.Transparent,
-                            unfocusedBorderColor = Color.Transparent,
-                            focusedContainerColor = Color.White.copy(alpha = 0.24f),
-                            unfocusedContainerColor = Color.White.copy(alpha = 0.17f),
-                            focusedTextColor = Color(0xFF20242A),
-                            unfocusedTextColor = Color(0xFF20242A),
-                            cursorColor = Color(0xFF30343A)
-                        ),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(
-                            onGo = { onOpen(address) }
-                        )
+                        placeholder = "جست‌وجو یا آدرس سایت",
+                        glass = true,
+                        fontSize = 13
                     )
                     TextButton(onClick = onTabs) {
                         Text("$tabsCount", color = Color(0xFF252A30), fontWeight = FontWeight.Bold)
@@ -950,6 +967,71 @@ private fun BrowserFullscreenContent(
                     TextButton(onClick = { showDownloads = true }) {
                         Text("⬇", color = Color(0xFF087F95), fontSize = 19.sp)
                     }
+                    Box {
+                        TextButton(
+                            onClick = { showTranslationMenu = true },
+                            enabled = !translating
+                        ) {
+                            Text(
+                                if (translating) "در حال ترجمه..."
+                                else if (translated) "متن اصلی" else "ترجمه",
+                                color = Color(0xFF087F95),
+                                fontSize = 12.sp
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showTranslationMenu,
+                            onDismissRequest = { showTranslationMenu = false }
+                        ) {
+                            val languages = listOf(
+                                "fa" to "فارسی",
+                                "en" to "انگلیسی",
+                                "de" to "آلمانی",
+                                "fr" to "فرانسوی",
+                                "es" to "اسپانیایی",
+                                "ar" to "عربی",
+                                "tr" to "ترکی",
+                                "it" to "ایتالیایی",
+                                "ru" to "روسی",
+                                "zh-CN" to "چینی"
+                            )
+
+                            if (translated) {
+                                DropdownMenuItem(
+                                    text = { Text("بازگشت به متن اصلی") },
+                                    onClick = {
+                                        showTranslationMenu = false
+                                        restoreOriginalPage(tab.webView)
+                                        translated = false
+                                        translationMessage = "متن اصلی بازیابی شد"
+                                    }
+                                )
+                            }
+
+                            languages.forEach { (code, name) ->
+                                DropdownMenuItem(
+                                    text = { Text(name) },
+                                    onClick = {
+                                        showTranslationMenu = false
+                                        translationLanguage = code
+                                        translated = false
+                                        translationMessage = "در حال ترجمه..."
+                                        translating = true
+                                        translatePage(tab.webView, code)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                if (translationMessage.isNotBlank()) {
+                    Text(
+                        translationMessage,
+                        color = Color(0xFF087F95),
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(start = 16.dp, bottom = 5.dp)
+                    )
                 }
                 if (tab.loading) {
                     LinearProgressIndicator(
@@ -966,10 +1048,10 @@ private fun BrowserFullscreenContent(
             }
 
             Surface(
-                color = Color(0xBFEFF4FA),
-                shape = RoundedCornerShape(34.dp),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.88f)),
-                shadowElevation = 22.dp,
+                color = Color(0xA8E5F1F8),
+                shape = RoundedCornerShape(38.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.68f)),
+                shadowElevation = 18.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 16.dp, vertical = 17.dp)
@@ -991,9 +1073,9 @@ private fun BrowserFullscreenContent(
             }
         } else {
             Surface(
-                color = Color(0xBFEFF4FA),
-                shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.88f)),
+                color = Color(0xA8E5F1F8),
+                shape = RoundedCornerShape(28.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.68f)),
                 shadowElevation = 14.dp,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -1015,6 +1097,193 @@ private fun BrowserFullscreenContent(
             )
         }
     }
+}
+
+
+
+
+private fun resolveDownloadFileName(
+    url: String,
+    contentDisposition: String?,
+    mimeType: String?
+): String {
+    val guessed = URLUtil.guessFileName(
+        url,
+        contentDisposition,
+        mimeType
+    )
+
+    val currentExtension = guessed.substringAfterLast(
+        ".",
+        ""
+    ).lowercase()
+
+    if (currentExtension.isNotBlank() && currentExtension != "bin") {
+        return guessed
+    }
+
+    val urlExtension = try {
+        Uri.parse(url).lastPathSegment
+            ?.substringAfterLast(".", "")
+            ?.lowercase()
+            ?.takeIf { it.matches(Regex("[a-z0-9]{2,5}")) }
+    } catch (_: Exception) {
+        null
+    }
+
+    val mime = mimeType?.substringBefore(";")?.trim()?.lowercase()
+
+    val mimeExtension = when (mime) {
+        "audio/mpeg" -> "mp3"
+        "audio/mp4" -> "m4a"
+        "audio/aac" -> "aac"
+        "audio/ogg" -> "ogg"
+        "audio/wav", "audio/x-wav" -> "wav"
+        "audio/flac" -> "flac"
+        "audio/webm" -> "webm"
+        "video/mp4" -> "mp4"
+        "video/webm" -> "webm"
+        "video/3gpp" -> "3gp"
+        "application/pdf" -> "pdf"
+        else -> mime?.let {
+            MimeTypeMap.getSingleton().getExtensionFromMimeType(it)
+        }
+    }
+
+    val extension = urlExtension ?: mimeExtension
+
+    if (extension.isNullOrBlank()) {
+        return guessed.removeSuffix(".bin")
+    }
+
+    val baseName = guessed.substringBeforeLast(
+        ".",
+        guessed
+    ).ifBlank { "download" }
+
+    return "$baseName.$extension"
+}
+
+private fun translatePage(webView: WebView, language: String) {
+    val target = org.json.JSONObject.quote(language)
+
+    val script = """
+        (function() {
+            try {
+                window.__veyraTranslationStatus = 'pending';
+
+                if (window.__veyraRestore) window.__veyraRestore();
+
+                const walker = document.createTreeWalker(
+                    document.body,
+                    NodeFilter.SHOW_TEXT
+                );
+
+                const nodes = [];
+                let node;
+
+                while ((node = walker.nextNode()) && nodes.length < 70) {
+                    const parent = node.parentElement;
+                    if (!parent) continue;
+
+                    const tag = parent.tagName;
+                    if (['SCRIPT','STYLE','NOSCRIPT','TEXTAREA','INPUT','CODE','PRE'].includes(tag)) continue;
+                    if (parent.closest('[contenteditable="true"]')) continue;
+
+                    const value = node.nodeValue.trim();
+                    if (value.length < 2 || value.length > 500) continue;
+
+                    nodes.push(node);
+                }
+
+                if (nodes.length === 0) {
+                    window.__veyraTranslationStatus = 'error';
+                    return;
+                }
+
+                window.__veyraOriginal = nodes.map(n => [n, n.nodeValue]);
+
+                window.__veyraRestore = function() {
+                    (window.__veyraOriginal || []).forEach(item => {
+                        if (item[0].isConnected) item[0].nodeValue = item[1];
+                    });
+                };
+
+                const originals = window.__veyraOriginal;
+                const target = $target;
+                let index = 0;
+                let completed = 0;
+                let failed = 0;
+
+                const translateOne = async function(item) {
+                    try {
+                        const url =
+                            'https://translate.googleapis.com/translate_a/single' +
+                            '?client=gtx&sl=auto&tl=' + encodeURIComponent(target) +
+                            '&dt=t&q=' + encodeURIComponent(item[1].trim());
+
+                        const response = await fetch(url);
+                        if (!response.ok) throw new Error('HTTP ' + response.status);
+
+                        const data = await response.json();
+                        if (!data || !data[0]) throw new Error('Invalid response');
+
+                        const result = data[0].map(part => part[0] || '').join('');
+                        if (!result) throw new Error('Empty translation');
+
+                        if (item[0].isConnected) {
+                            item[0].nodeValue = result;
+                            completed++;
+                        }
+                    } catch (e) {
+                        failed++;
+                    }
+                };
+
+                const worker = async function() {
+                    while (index < originals.length) {
+                        const current = originals[index++];
+                        await translateOne(current);
+                    }
+                };
+
+                Promise.all([
+                    worker(), worker(), worker(), worker()
+                ]).then(() => {
+                    window.__veyraTranslationStatus =
+                        completed > 0 ? 'success' : 'error';
+                    window.__veyraTranslationCompleted = completed;
+                    window.__veyraTranslationFailed = failed;
+                }).catch(() => {
+                    window.__veyraTranslationStatus =
+                        completed > 0 ? 'success' : 'error';
+                });
+
+            } catch (e) {
+                window.__veyraTranslationStatus = 'error';
+            }
+        })();
+    """.trimIndent()
+
+    webView.evaluateJavascript(script, null)
+}
+
+private suspend fun readTranslationStatus(webView: WebView): String =
+    suspendCancellableCoroutine { continuation ->
+        webView.evaluateJavascript(
+            "window.__veyraTranslationStatus || 'pending'"
+        ) { result ->
+            if (continuation.isActive) {
+                continuation.resume(result?.trim('"') ?: "error")
+            }
+        }
+    }
+
+private fun restoreOriginalPage(webView: WebView) {
+    webView.evaluateJavascript(
+        "if (window.__veyraRestore) window.__veyraRestore();",
+        null
+    )
 }
 
 private data class VeyraDownload(
@@ -1225,6 +1494,157 @@ private fun DownloadManagerDialog(onDismiss: () -> Unit) {
     }
 }
 
+
+@Composable
+private fun SearchSuggestionsField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onSearch: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String,
+    glass: Boolean = false,
+    fontSize: Int = 14,
+    trailingSearchButton: Boolean = false
+) {
+    var suggestions by remember { mutableStateOf(emptyList<String>()) }
+    var expanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(value) {
+        suggestions = emptyList()
+        expanded = false
+
+        val query = value.trim()
+        if (query.length < 2) return@LaunchedEffect
+
+        delay(350)
+
+        val results = withContext(Dispatchers.IO) {
+            try {
+                val encoded = URLEncoder.encode(query, "UTF-8")
+                val connection = java.net.URL(
+                    "https://suggestqueries.google.com/complete/search?client=firefox&q=$encoded"
+                ).openConnection() as java.net.HttpURLConnection
+
+                connection.connectTimeout = 4000
+                connection.readTimeout = 4000
+                connection.setRequestProperty("User-Agent", "VEYRA Browser")
+
+                try {
+                    val response = connection.inputStream.bufferedReader().use {
+                        it.readText()
+                    }
+                    val json = org.json.JSONArray(response)
+                    val list = json.getJSONArray(1)
+                    (0 until list.length())
+                        .map { list.getString(it) }
+                        .distinct()
+                        .take(7)
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
+        if (value.trim() == query) {
+            suggestions = results
+            expanded = results.isNotEmpty()
+        }
+    }
+
+    Column(modifier) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(
+                fontSize = fontSize.sp
+            ),
+            placeholder = {
+                Text(
+                    placeholder,
+                    color = if (glass) Color(0xFF626A73) else Muted,
+                    fontSize = (fontSize - 1).sp
+                )
+            },
+            shape = RoundedCornerShape(if (glass) 22.dp else 20.dp),
+            trailingIcon = if (trailingSearchButton) {
+                {
+                    TextButton(onClick = {
+                        expanded = false
+                        if (value.isNotBlank()) onSearch(value)
+                    }) {
+                        Text("⌕", color = Cyan, fontSize = 25.sp)
+                    }
+                }
+            } else null,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = if (glass) Color.Transparent else Cyan,
+                unfocusedBorderColor = if (glass) Color.Transparent else Muted.copy(alpha = 0.45f),
+                focusedContainerColor = if (glass) Color.White.copy(alpha = 0.24f) else Panel,
+                unfocusedContainerColor = if (glass) Color.White.copy(alpha = 0.17f) else Panel,
+                focusedTextColor = if (glass) Color(0xFF20242A) else MaterialTheme.colorScheme.onSurface,
+                unfocusedTextColor = if (glass) Color(0xFF20242A) else MaterialTheme.colorScheme.onSurface,
+                cursorColor = if (glass) Color(0xFF30343A) else Cyan
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(
+                onGo = {
+                    expanded = false
+                    if (value.isNotBlank()) onSearch(value)
+                }
+            )
+        )
+
+        if (expanded && suggestions.isNotEmpty()) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 5.dp),
+                shape = RoundedCornerShape(17.dp),
+                color = if (glass) Color(0xFFF0F3F7) else Panel,
+                shadowElevation = 10.dp,
+                border = BorderStroke(
+                    1.dp,
+                    if (glass) Color.White else Muted.copy(alpha = 0.2f)
+                )
+            ) {
+                Column(Modifier.padding(vertical = 5.dp)) {
+                    suggestions.forEach { suggestion ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    expanded = false
+                                    onValueChange(suggestion)
+                                    onSearch(suggestion)
+                                }
+                                .padding(horizontal = 13.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "⌕",
+                                color = if (glass) Color(0xFF087F95) else Cyan,
+                                fontSize = 19.sp
+                            )
+                            Spacer(Modifier.width(11.dp))
+                            Text(
+                                suggestion,
+                                color = if (glass) Color(0xFF20242A)
+                                    else MaterialTheme.colorScheme.onSurface,
+                                fontSize = 13.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun HomeContent(
     onOpen: (String) -> Unit,
@@ -1243,54 +1663,37 @@ private fun HomeContent(
 
         Text(
             "VEYRA",
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 34.sp,
+            color = Cyan,
+            fontSize = 35.sp,
             fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 4.sp
+            letterSpacing = 4.5.sp
         )
 
         Spacer(Modifier.height(30.dp))
 
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
+        Surface(
             modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            placeholder = {
-                Text("جست‌وجو یا آدرس سایت", color = Muted, fontSize = 14.sp)
-            },
-            shape = RoundedCornerShape(30.dp),
-            trailingIcon = {
-                TextButton(
-                    onClick = {
-                        if (query.isNotBlank()) onOpen(query)
-                    }
-                ) {
-                    Text("⌕", color = Cyan, fontSize = 25.sp)
-                }
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Cyan,
-                unfocusedBorderColor = Muted.copy(alpha = 0.45f),
-                focusedContainerColor = Panel,
-                unfocusedContainerColor = Panel,
-                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                cursorColor = Cyan
-            ),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(
-                onGo = {
-                    if (query.isNotBlank()) onOpen(query)
-                }
+            shape = RoundedCornerShape(28.dp),
+            color = Color.White.copy(alpha = 0.10f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.42f)),
+            shadowElevation = 12.dp
+        ) {
+            SearchSuggestionsField(
+                value = query,
+                onValueChange = { query = it },
+                onSearch = onOpen,
+                modifier = Modifier.fillMaxWidth().padding(3.dp),
+                placeholder = "جست‌وجو یا آدرس سایت",
+                glass = true,
+                trailingSearchButton = true
             )
-        )
+        }
 
-        Spacer(Modifier.height(30.dp))
+        Spacer(Modifier.height(32.dp))
 
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Shortcut("G", "Google", Modifier.weight(1f)) {
                 onOpen("https://www.google.com")
@@ -1318,15 +1721,23 @@ private fun Shortcut(
         modifier = modifier.clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            Modifier
-                .size(52.dp)
-                .background(Panel, CircleShape),
-            contentAlignment = Alignment.Center
+        Surface(
+            modifier = Modifier.size(66.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = Color.White.copy(alpha = 0.13f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.38f)),
+            shadowElevation = 8.dp
         ) {
-            Text(letter, color = Cyan, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    letter,
+                    color = Cyan,
+                    fontSize = 23.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(9.dp))
         Text(title, color = Muted, fontSize = 11.sp)
     }
 }
