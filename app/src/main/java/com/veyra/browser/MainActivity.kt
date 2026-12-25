@@ -1,6 +1,17 @@
 package com.veyra.browser
 
 import android.os.Bundle
+import kotlinx.coroutines.delay
+import androidx.compose.ui.window.Dialog
+import android.content.Intent
+import android.widget.Toast
+import android.content.Context
+import android.webkit.DownloadListener
+import android.webkit.URLUtil
+import android.webkit.CookieManager
+import android.os.Environment
+import android.net.Uri
+import android.app.DownloadManager
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -59,6 +70,7 @@ private class BrowserTab(
     var title by mutableStateOf(title)
     var url by mutableStateOf(url)
     var loading by mutableStateOf(false)
+    var progress by mutableStateOf(0)
     var barsVisible by mutableStateOf(true)
 }
 
@@ -128,16 +140,85 @@ fun VeyraApp() {
                 override fun onReceivedTitle(view: WebView?, title: String?) {
                     tab.title = title?.takeIf { it.isNotBlank() } ?: "بدون عنوان"
                 }
+
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    tab.progress = newProgress
+                    if (newProgress >= 100) tab.loading = false
+                }
             }
+            setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                try {
+                    val fileName = URLUtil.guessFileName(
+                        url,
+                        contentDisposition,
+                        mimeType
+                    )
+
+                    val request = DownloadManager.Request(Uri.parse(url)).apply {
+                        setTitle(fileName)
+                        setDescription("در حال دانلود توسط VEYRA")
+                        setMimeType(mimeType)
+                        setNotificationVisibility(
+                            DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                        )
+                        setDestinationInExternalPublicDir(
+                            Environment.DIRECTORY_DOWNLOADS,
+                            fileName
+                        )
+                        setAllowedOverMetered(true)
+                        setAllowedOverRoaming(true)
+
+                        if (!userAgent.isNullOrBlank()) {
+                            addRequestHeader("User-Agent", userAgent)
+                        }
+
+                        val cookie = CookieManager.getInstance().getCookie(url)
+                        if (!cookie.isNullOrBlank()) {
+                            addRequestHeader("Cookie", cookie)
+                        }
+                    }
+
+                    val manager = context.getSystemService(
+                        Context.DOWNLOAD_SERVICE
+                    ) as DownloadManager
+
+                    val downloadId = manager.enqueue(request)
+
+                    val prefs = context.getSharedPreferences(
+                        "veyra_downloads",
+                        Context.MODE_PRIVATE
+                    )
+                    val saved = prefs.getStringSet("download_ids", emptySet())
+                        ?.toMutableSet() ?: mutableSetOf()
+
+                    saved.add(downloadId.toString())
+                    prefs.edit().putStringSet("download_ids", saved).apply()
+
+                    Toast.makeText(
+                        context,
+                        "دانلود شروع شد: $fileName",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        context,
+                        "شروع دانلود ناموفق بود",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     tab.loading = true
+                    tab.progress = 0
                     tab.url = url.orEmpty()
                     address = tab.url
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     tab.loading = false
+                    tab.progress = 100
                     tab.url = url.orEmpty()
                     address = tab.url
                     tab.title = view?.title?.takeIf { it.isNotBlank() } ?: tab.url
@@ -806,6 +887,8 @@ private fun BrowserFullscreenContent(
     onRefresh: () -> Unit,
     tabsCount: Int
 ) {
+    var showDownloads by remember(tab.id) { mutableStateOf(false) }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -832,6 +915,7 @@ private fun BrowserFullscreenContent(
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 13.dp)
             ) {
+                Column(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -863,6 +947,21 @@ private fun BrowserFullscreenContent(
                     TextButton(onClick = onTabs) {
                         Text("$tabsCount", color = Color(0xFF252A30), fontWeight = FontWeight.Bold)
                     }
+                    TextButton(onClick = { showDownloads = true }) {
+                        Text("⬇", color = Color(0xFF087F95), fontSize = 19.sp)
+                    }
+                }
+                if (tab.loading) {
+                    LinearProgressIndicator(
+                        progress = tab.progress / 100f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp)
+                            .height(2.dp),
+                        color = Cyan,
+                        trackColor = Color.Transparent
+                    )
+                }
                 }
             }
 
@@ -907,6 +1006,220 @@ private fun BrowserFullscreenContent(
                     fontSize = 11.sp,
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp)
                 )
+            }
+        }
+
+        if (showDownloads) {
+            DownloadManagerDialog(
+                onDismiss = { showDownloads = false }
+            )
+        }
+    }
+}
+
+private data class VeyraDownload(
+    val id: Long,
+    val name: String,
+    val downloaded: Long,
+    val total: Long,
+    val status: Int
+) {
+    val percent: Int
+        get() = if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else 0
+}
+
+private fun formatDownloadSize(bytes: Long): String {
+    if (bytes < 0) return "نامشخص"
+    if (bytes < 1024) return "$bytes B"
+    if (bytes < 1024 * 1024) return "%.1f KB".format(bytes / 1024.0)
+    if (bytes < 1024L * 1024L * 1024L) return "%.1f MB".format(bytes / (1024.0 * 1024.0))
+    return "%.2f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
+}
+
+@Composable
+private fun DownloadManagerDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var downloads by remember { mutableStateOf<List<VeyraDownload>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val prefs = context.getSharedPreferences("veyra_downloads", Context.MODE_PRIVATE)
+            val ids = prefs.getStringSet("download_ids", emptySet())
+                ?.mapNotNull { it.toLongOrNull() }
+                ?: emptyList()
+
+            val result = mutableListOf<VeyraDownload>()
+
+            if (ids.isNotEmpty()) {
+                val cursor = manager.query(
+                    DownloadManager.Query().setFilterById(*ids.toLongArray())
+                )
+                cursor?.use {
+                    while (it.moveToNext()) {
+                        val id = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID))
+                        val title = it.getString(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE))
+                            ?: "فایل بدون نام"
+                        val downloaded = it.getLong(
+                            it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                        )
+                        val total = it.getLong(
+                            it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                        )
+                        val status = it.getInt(
+                            it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+                        )
+                        result.add(VeyraDownload(id, title, downloaded, total, status))
+                    }
+                }
+            }
+
+            downloads = result.sortedByDescending { it.id }
+            delay(900)
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = Panel,
+            shape = RoundedCornerShape(28.dp),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+            shadowElevation = 20.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(18.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "مدیریت دانلودها",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text("بستن", color = Cyan)
+                    }
+                }
+
+                if (downloads.isEmpty()) {
+                    Text(
+                        "هنوز دانلودی ثبت نشده است.",
+                        color = Muted,
+                        modifier = Modifier.padding(vertical = 28.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 440.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(downloads, key = { it.id }) { item ->
+                            val statusText = when (item.status) {
+                                DownloadManager.STATUS_PENDING -> "در صف دانلود"
+                                DownloadManager.STATUS_RUNNING -> "در حال دانلود"
+                                DownloadManager.STATUS_PAUSED -> "متوقف شده"
+                                DownloadManager.STATUS_SUCCESSFUL -> "تکمیل شد"
+                                DownloadManager.STATUS_FAILED -> "ناموفق"
+                                else -> "در حال بررسی"
+                            }
+
+                            Surface(
+                                color = Night.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(17.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(13.dp)) {
+                                    Text(
+                                        item.name,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2
+                                    )
+                                    Spacer(Modifier.height(7.dp))
+                                    Text(
+                                        "$statusText  •  ${item.percent}%",
+                                        color = Cyan,
+                                        fontSize = 12.sp
+                                    )
+                                    LinearProgressIndicator(
+                                        progress = item.percent / 100f,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 7.dp)
+                                            .height(3.dp),
+                                        color = Cyan,
+                                        trackColor = Muted.copy(alpha = 0.2f)
+                                    )
+                                    Text(
+                                        "${formatDownloadSize(item.downloaded)} / ${formatDownloadSize(item.total)}",
+                                        color = Muted,
+                                        fontSize = 11.sp
+                                    )
+
+                                    if (item.status == DownloadManager.STATUS_SUCCESSFUL) {
+                                        TextButton(
+                                            onClick = {
+                                                try {
+                                                    val manager = context.getSystemService(
+                                                        Context.DOWNLOAD_SERVICE
+                                                    ) as DownloadManager
+                                                    val uri = manager.getUriForDownloadedFile(item.id)
+                                                    if (uri != null) {
+                                                        val mime = manager.getMimeTypeForDownloadedFile(item.id)
+                                                            ?: "*/*"
+                                                        val intent = Intent(Intent.ACTION_VIEW)
+                                                            .setDataAndType(uri, mime)
+                                                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                        context.startActivity(intent)
+                                                    } else {
+                                                        Toast.makeText(
+                                                            context,
+                                                            "فایل پیدا نشد",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                } catch (e: Exception) {
+                                                    Toast.makeText(
+                                                        context,
+                                                        "برنامه‌ای برای بازکردن این فایل پیدا نشد",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            }
+                                        ) {
+                                            Text("بازکردن فایل", color = Cyan)
+                                        }
+                                    }
+
+                                    if (item.status == DownloadManager.STATUS_FAILED) {
+                                        TextButton(
+                                            onClick = {
+                                                val manager = context.getSystemService(
+                                                    Context.DOWNLOAD_SERVICE
+                                                ) as DownloadManager
+                                                manager.remove(item.id)
+                                                val prefs = context.getSharedPreferences(
+                                                    "veyra_downloads",
+                                                    Context.MODE_PRIVATE
+                                                )
+                                                val saved = prefs.getStringSet(
+                                                    "download_ids",
+                                                    emptySet()
+                                                )?.toMutableSet() ?: mutableSetOf()
+                                                saved.remove(item.id.toString())
+                                                prefs.edit().putStringSet("download_ids", saved).apply()
+                                            }
+                                        ) {
+                                            Text("حذف از فهرست", color = Muted)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
