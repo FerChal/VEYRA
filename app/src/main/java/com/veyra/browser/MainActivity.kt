@@ -59,10 +59,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 
-private var Night by mutableStateOf(Color(0xFF080D18))
-private var Panel by mutableStateOf(Color(0xFF142238))
-private var Cyan by mutableStateOf(Color(0xFF35E5F5))
-private var Muted by mutableStateOf(Color(0xFF91A4BA))
+private var Night by mutableStateOf(Color(0xFF202124))
+private var Panel by mutableStateOf(Color(0xFF303134))
+private var Cyan by mutableStateOf(Color(0xFF8AB4F8))
+private var Muted by mutableStateOf(Color(0xFFBDC1C6))
 
 private enum class BrowserScreen {
     HOME, BROWSER, TABS, BOOKMARKS, HISTORY, SETTINGS
@@ -83,14 +83,36 @@ private class BrowserTab(
 }
 
 class MainActivity : ComponentActivity() {
+    private var incomingUrl by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { VeyraApp() }
+        val launchUrl = intent?.dataString
+        incomingUrl = launchUrl
+        if (!launchUrl.isNullOrBlank()) {
+            setIntent(Intent(intent).apply { data = null })
+        }
+        setContent {
+            VeyraApp(
+                incomingUrl = incomingUrl,
+                onIncomingUrlHandled = { incomingUrl = null }
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val url = intent.dataString
+        setIntent(Intent(intent).apply { data = null })
+        incomingUrl = url
     }
 }
 
 @Composable
-fun VeyraApp() {
+fun VeyraApp(
+    incomingUrl: String? = null,
+    onIncomingUrlHandled: () -> Unit = {}
+) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val themePrefs = remember {
@@ -102,10 +124,10 @@ fun VeyraApp() {
     val systemDark = isSystemInDarkTheme()
     val useDark = themeMode == "dark" || (themeMode == "system" && systemDark)
 
-    val pageBackground = if (useDark) Color(0xFF080D18) else Color(0xFFF2F4F7)
-    val panelBackground = if (useDark) Color(0xFF142238) else Color(0xFFFFFFFF)
-    val accentColor = if (useDark) Color(0xFF35E5F5) else Color(0xFF087F95)
-    val mutedColor = if (useDark) Color(0xFF91A4BA) else Color(0xFF65717D)
+    val pageBackground = if (useDark) Color(0xFF202124) else Color(0xFFF8F9FA)
+    val panelBackground = if (useDark) Color(0xFF303134) else Color(0xFFFFFFFF)
+    val accentColor = if (useDark) Color(0xFF8AB4F8) else Color(0xFF1A73E8)
+    val mutedColor = if (useDark) Color(0xFFBDC1C6) else Color(0xFF5F6368)
 
     if (Night != pageBackground) Night = pageBackground
     if (Panel != panelBackground) Panel = panelBackground
@@ -118,8 +140,8 @@ fun VeyraApp() {
 
     var address by remember { mutableStateOf("") }
     var screen by remember { mutableStateOf(BrowserScreen.HOME) }
-    var javaScriptEnabled by remember { mutableStateOf(true) }
-    var desktopMode by remember { mutableStateOf(false) }
+    var javaScriptEnabled by remember { mutableStateOf(themePrefs.getBoolean("javascript_enabled", true)) }
+    var desktopMode by remember { mutableStateOf(themePrefs.getBoolean("desktop_mode", false)) }
     var refresh by remember { mutableIntStateOf(0) }
 
     val activeTab = tabs.firstOrNull { it.id == activeId }
@@ -135,6 +157,9 @@ fun VeyraApp() {
 
         val web = WebView(context).apply {
             settings.javaScriptEnabled = javaScriptEnabled
+            if (desktopMode) {
+                settings.userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            }
             settings.domStorageEnabled = !incognito
             if (incognito) {
                 settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
@@ -144,7 +169,20 @@ fun VeyraApp() {
             settings.setSupportZoom(true)
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
+            settings.setSupportMultipleWindows(true)
+            settings.javaScriptCanOpenWindowsAutomatically = false
             webChromeClient = object : WebChromeClient() {
+                override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean {
+                    if (!isUserGesture || tabs.size >= 10) return false
+                    val message = resultMsg ?: return false
+                    val transport = message.obj as? WebView.WebViewTransport ?: return false
+                    createTab()
+                    val popupTab = tabs.lastOrNull() ?: return false
+                    transport.webView = popupTab.webView
+                    message.sendToTarget()
+                    return true
+                }
+
                 override fun onReceivedTitle(view: WebView?, title: String?) {
                     tab.title = title?.takeIf { it.isNotBlank() } ?: "بدون عنوان"
                 }
@@ -217,18 +255,37 @@ fun VeyraApp() {
             }
 
             webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                    val uri = request?.url ?: return false
+                    val scheme = uri.scheme?.lowercase() ?: return false
+                    if (scheme == "http" || scheme == "https") return false
+                    if (scheme !in setOf("mailto", "tel", "sms", "smsto", "geo", "intent")) return false
+                    return try {
+                        val externalIntent = if (scheme == "intent") {
+                            Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
+                        } else {
+                            Intent(Intent.ACTION_VIEW, uri)
+                        }
+                        context.startActivity(externalIntent)
+                        true
+                    } catch (e: Exception) {
+                        Toast.makeText(context, "برنامه‌ای برای بازکردن این لینک پیدا نشد", Toast.LENGTH_SHORT).show()
+                        true
+                    }
+                }
+
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     tab.loading = true
                     tab.progress = 0
                     tab.url = url.orEmpty()
-                    address = tab.url
+                    if (tab.id == activeId) address = tab.url
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     tab.loading = false
                     tab.progress = 100
                     tab.url = url.orEmpty()
-                    address = tab.url
+                    if (tab.id == activeId) address = tab.url
                     tab.title = view?.title?.takeIf { it.isNotBlank() } ?: tab.url
                     tab.barsVisible = false
                     if (!tab.incognito && tab.url.isNotBlank()) {
@@ -255,6 +312,17 @@ fun VeyraApp() {
 
         if (!url.isNullOrBlank()) {
             web.loadUrl(url)
+        }
+    }
+
+    LaunchedEffect(incomingUrl) {
+        val externalUrl = incomingUrl?.trim()
+        if (!externalUrl.isNullOrBlank()) {
+            val scheme = Uri.parse(externalUrl).scheme
+            if (scheme.equals("http", true) || scheme.equals("https", true)) {
+                createTab(externalUrl)
+            }
+            onIncomingUrlHandled()
         }
     }
 
@@ -331,7 +399,7 @@ fun VeyraApp() {
         refresh++
     }
 
-    BackHandler(enabled = screen != BrowserScreen.HOME || activeTab != null) {
+    BackHandler(enabled = screen != BrowserScreen.HOME) {
         when (screen) {
             BrowserScreen.BROWSER -> {
                 val tab = activeTab
@@ -388,7 +456,7 @@ fun VeyraApp() {
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(if (useDark) Color(0xFF15243A) else Color(0xFFE5EAF0), Night, Night)
+                        listOf(if (useDark) Color(0xFF303134) else Color(0xFFE8EAED), Night, Night)
                     )
                 )
                 .imePadding()
@@ -448,7 +516,8 @@ fun VeyraApp() {
                     onValueChange = { address = it },
                     onSearch = { openAddress(it) },
                     modifier = Modifier.weight(1f),
-                    placeholder = "جست‌وجو یا واردکردن آدرس"
+                    placeholder = "جست‌وجو یا واردکردن آدرس",
+                    suggestionsEnabled = false
                 )
                 Spacer(Modifier.width(7.dp))
                 Button(
@@ -768,6 +837,7 @@ fun VeyraApp() {
                             checked = javaScriptEnabled,
                             onChange = {
                                 javaScriptEnabled = it
+                                themePrefs.edit().putBoolean("javascript_enabled", it).apply()
                                 tabs.forEach { tab ->
                                     tab.webView.settings.javaScriptEnabled = it
                                 }
@@ -780,6 +850,7 @@ fun VeyraApp() {
                             checked = desktopMode,
                             onChange = {
                                 desktopMode = it
+                                themePrefs.edit().putBoolean("desktop_mode", it).apply()
                                 tabs.forEach { tab ->
                                     tab.webView.settings.userAgentString =
                                         if (it) {
@@ -1026,13 +1097,14 @@ private fun BrowserFullscreenContent(
                         modifier = Modifier.weight(1f),
                         placeholder = "جست‌وجو یا آدرس سایت",
                         glass = true,
-                        fontSize = 13
+                        fontSize = 13,
+                        suggestionsEnabled = false
                     )
                     TextButton(onClick = onTabs) {
                         Text("$tabsCount", color = Color(0xFF252A30), fontWeight = FontWeight.Bold)
                     }
                     TextButton(onClick = { showDownloads = true }) {
-                        Text("⬇", color = Color(0xFF087F95), fontSize = 19.sp)
+                        Text("⬇", color = Color(0xFF1A73E8), fontSize = 19.sp)
                     }
                     Box {
                         TextButton(
@@ -1042,7 +1114,7 @@ private fun BrowserFullscreenContent(
                             Text(
                                 if (translating) "در حال ترجمه..."
                                 else if (translated) "متن اصلی" else "ترجمه",
-                                color = Color(0xFF087F95),
+                                color = Color(0xFF1A73E8),
                                 fontSize = 12.sp
                             )
                         }
@@ -1095,7 +1167,7 @@ private fun BrowserFullscreenContent(
                 if (translationMessage.isNotBlank()) {
                     Text(
                         translationMessage,
-                        color = Color(0xFF087F95),
+                        color = Color(0xFF1A73E8),
                         fontSize = 11.sp,
                         modifier = Modifier.padding(start = 16.dp, bottom = 5.dp)
                     )
@@ -1185,10 +1257,6 @@ private fun resolveDownloadFileName(
         ""
     ).lowercase()
 
-    if (currentExtension.isNotBlank() && currentExtension != "bin") {
-        return guessed
-    }
-
     val urlExtension = try {
         Uri.parse(url).lastPathSegment
             ?.substringAfterLast(".", "")
@@ -1217,18 +1285,42 @@ private fun resolveDownloadFileName(
         }
     }
 
-    val extension = urlExtension ?: mimeExtension
+    val extension = when {
+        currentExtension.isNotBlank() && currentExtension != "bin" -> currentExtension
+        !urlExtension.isNullOrBlank() -> urlExtension
+        !mimeExtension.isNullOrBlank() -> mimeExtension
+        else -> ""
+    }.take(10)
 
-    if (extension.isNullOrBlank()) {
-        return guessed.removeSuffix(".bin")
+    val rawBaseName = if (
+        currentExtension.isNotBlank() && currentExtension != "bin"
+    ) {
+        guessed.substringBeforeLast(".", guessed)
+    } else {
+        guessed.removeSuffix(".bin")
     }
 
-    val baseName = guessed.substringBeforeLast(
-        ".",
-        guessed
-    ).ifBlank { "download" }
+    val safeBaseName = rawBaseName
+        .replace("/", "_")
+        .replace("\\", "_")
+        .replace(":", "_")
+        .replace("*", "_")
+        .replace("?", "_")
+        .replace('"', "_")
+        .replace("<", "_")
+        .replace(">", "_")
+        .replace("|", "_")
+        .replace(Regex("[\\p{Cntrl}]"), "_")
+        .trim()
+        .trim('.')
+        .take(120)
+        .ifBlank { "download" }
 
-    return "$baseName.$extension"
+    return if (extension.isBlank()) {
+        safeBaseName
+    } else {
+        "$safeBaseName.$extension"
+    }
 }
 
 private fun translatePage(webView: WebView, language: String) {
@@ -1475,7 +1567,7 @@ private fun DownloadManagerDialog(onDismiss: () -> Unit) {
                                     )
                                     Spacer(Modifier.height(7.dp))
                                     Text(
-                                        "$statusText  •  ${item.percent}%",
+                                        "$statusText  •  ${if (item.total > 0) "${item.percent}%" else "درصد نامشخص"}",
                                         color = Cyan,
                                         fontSize = 12.sp
                                     )
@@ -1489,7 +1581,7 @@ private fun DownloadManagerDialog(onDismiss: () -> Unit) {
                                         trackColor = Muted.copy(alpha = 0.2f)
                                     )
                                     Text(
-                                        "${formatDownloadSize(item.downloaded)} / ${formatDownloadSize(item.total)}",
+                                        "${formatDownloadSize(item.downloaded)} / ${if (item.total > 0) formatDownloadSize(item.total) else "حجم کل نامشخص"}",
                                         color = Muted,
                                         fontSize = 11.sp
                                     )
@@ -1526,6 +1618,53 @@ private fun DownloadManagerDialog(onDismiss: () -> Unit) {
                                             }
                                         ) {
                                             Text("بازکردن فایل", color = Cyan)
+                                        }
+                                    }
+
+                                    if (item.status == DownloadManager.STATUS_SUCCESSFUL) {
+                                        TextButton(
+                                            onClick = {
+                                                val prefs = context.getSharedPreferences(
+                                                    "veyra_downloads",
+                                                    Context.MODE_PRIVATE
+                                                )
+                                                val saved = prefs.getStringSet(
+                                                    "download_ids",
+                                                    emptySet()
+                                                )?.toMutableSet() ?: mutableSetOf()
+                                                saved.remove(item.id.toString())
+                                                prefs.edit().putStringSet("download_ids", saved).apply()
+                                            }
+                                        ) {
+                                            Text("حذف از فهرست", color = Muted)
+                                        }
+                                    }
+
+                                    if (
+                                        item.status == DownloadManager.STATUS_PENDING ||
+                                        item.status == DownloadManager.STATUS_RUNNING ||
+                                        item.status == DownloadManager.STATUS_PAUSED
+                                    ) {
+                                        TextButton(
+                                            onClick = {
+                                                val manager = context.getSystemService(
+                                                    Context.DOWNLOAD_SERVICE
+                                                ) as DownloadManager
+                                                manager.remove(item.id)
+
+                                                val prefs = context.getSharedPreferences(
+                                                    "veyra_downloads",
+                                                    Context.MODE_PRIVATE
+                                                )
+                                                val saved = prefs.getStringSet(
+                                                    "download_ids",
+                                                    emptySet()
+                                                )?.toMutableSet() ?: mutableSetOf()
+                                                saved.remove(item.id.toString())
+                                                prefs.edit().putStringSet("download_ids", saved).apply()
+                                            }
+                                        ) {
+                                            Text("لغو دانلود", color = Color(0xFFE53935))
                                         }
                                     }
 
@@ -1571,13 +1710,15 @@ private fun SearchSuggestionsField(
     placeholder: String,
     glass: Boolean = false,
     fontSize: Int = 14,
-    trailingSearchButton: Boolean = false
+    trailingSearchButton: Boolean = false,
+    suggestionsEnabled: Boolean = true
 ) {
     var suggestions by remember { mutableStateOf(emptyList<String>()) }
     var expanded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(value) {
+    LaunchedEffect(value, suggestionsEnabled) {
         suggestions = emptyList()
+        if (!suggestionsEnabled) return@LaunchedEffect
         expanded = false
 
         val query = value.trim()
@@ -1665,7 +1806,7 @@ private fun SearchSuggestionsField(
             )
         )
 
-        if (expanded && suggestions.isNotEmpty()) {
+        if (suggestionsEnabled && expanded && suggestions.isNotEmpty()) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1693,7 +1834,7 @@ private fun SearchSuggestionsField(
                         ) {
                             Text(
                                 "⌕",
-                                color = if (glass) Color(0xFF087F95) else Cyan,
+                                color = if (glass) Color(0xFF1A73E8) else Cyan,
                                 fontSize = 19.sp
                             )
                             Spacer(Modifier.width(11.dp))
