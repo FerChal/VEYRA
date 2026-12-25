@@ -1306,7 +1306,7 @@ private fun resolveDownloadFileName(
         .replace(":", "_")
         .replace("*", "_")
         .replace("?", "_")
-        .replace('"', "_")
+        .replace('"', '_')
         .replace("<", "_")
         .replace(">", "_")
         .replace("|", "_")
