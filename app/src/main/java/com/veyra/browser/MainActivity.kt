@@ -9,6 +9,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -549,24 +553,24 @@ fun VeyraApp() {
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BrowserButton("‹", "بازگشت", activeTab?.webView?.canGoBack() == true) {
+                    BrowserButton("back", "بازگشت", activeTab?.webView?.canGoBack() == true) {
                         activeTab?.webView?.goBack()
                     }
-                    BrowserButton("›", "جلو", activeTab?.webView?.canGoForward() == true) {
+                    BrowserButton("forward", "جلو", activeTab?.webView?.canGoForward() == true) {
                         activeTab?.webView?.goForward()
                     }
-                    BrowserButton("↻", "تازه‌سازی") {
+                    BrowserButton("refresh", "تازه‌سازی") {
                         activeTab?.webView?.reload()
                     }
                     BrowserButton(
                         if (activeTab != null &&
                             BrowserStorage.isBookmarked(context, activeTab.url)
-                        ) "★" else "☆",
+                        ) "bookmark" else "bookmark",
                         "نشانک"
                     ) {
                         toggleBookmark()
                     }
-                    BrowserButton("+", "تب جدید", tabs.size < 10) {
+                    BrowserButton("plus", "تب جدید", tabs.size < 10) {
                         createTab()
                     }
                 }
@@ -576,21 +580,21 @@ fun VeyraApp() {
                 containerColor = Color(0xFF101B2B),
                 contentColor = Cyan
             ) {
-                NavItem("خانه", "⌂", screen == BrowserScreen.HOME) {
+                NavItem("خانه", "home", screen == BrowserScreen.HOME) {
                     screen = BrowserScreen.HOME
                 }
-                NavItem("نشانک", "★", screen == BrowserScreen.BOOKMARKS) {
+                NavItem("نشانک", "bookmark", screen == BrowserScreen.BOOKMARKS) {
                     screen = BrowserScreen.BOOKMARKS
                     refresh++
                 }
-                NavItem("تاریخچه", "◷", screen == BrowserScreen.HISTORY) {
+                NavItem("تاریخچه", "history", screen == BrowserScreen.HISTORY) {
                     screen = BrowserScreen.HISTORY
                     refresh++
                 }
-                NavItem("تب‌ها", "▣", screen == BrowserScreen.TABS) {
+                NavItem("تب‌ها", "tabs", screen == BrowserScreen.TABS) {
                     screen = BrowserScreen.TABS
                 }
-                NavItem("تنظیمات", "⚙", screen == BrowserScreen.SETTINGS) {
+                NavItem("تنظیمات", "settings", screen == BrowserScreen.SETTINGS) {
                     screen = BrowserScreen.SETTINGS
                 }
             }
@@ -606,40 +610,98 @@ private fun HomeContent(
     Column(
         modifier
             .verticalScroll(androidx.compose.foundation.rememberScrollState())
-            .padding(20.dp)
+            .padding(horizontal = 20.dp, vertical = 22.dp)
     ) {
-        Spacer(Modifier.height(25.dp))
-        Text(
-            "دنیای وب،\nبا امضای VEYRA",
-            color = Color.White,
-            fontSize = 30.sp,
-            lineHeight = 39.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(Modifier.height(10.dp))
-        Text("سریع جست‌وجو کن و مسیر خودت رو پیدا کن.", color = Muted)
-        Spacer(Modifier.height(25.dp))
-        Surface(
-            color = Color(0xFF173047),
-            shape = RoundedCornerShape(23.dp),
-            modifier = Modifier.fillMaxWidth()
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(Modifier.padding(20.dp)) {
-                Text("YOUR WEB. YOUR WAY.", color = Cyan, letterSpacing = 1.5.sp)
-                Spacer(Modifier.height(8.dp))
+            Surface(
+                modifier = Modifier.size(48.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF173B50)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("V", color = Cyan, fontSize = 29.sp, fontWeight = FontWeight.Black)
+                }
+            }
+            Column {
+                Text("VEYRA", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
+                Text("BROWSER EXPERIENCE", color = Muted, fontSize = 9.sp, letterSpacing = 1.5.sp)
+            }
+        }
+
+        Spacer(Modifier.height(34.dp))
+
+        Text("فراتر از یک مرورگر.", color = Muted, fontSize = 13.sp)
+        Spacer(Modifier.height(7.dp))
+        Text(
+            "دنیای خودت را\nکشف کن.",
+            color = Color.White,
+            fontSize = 34.sp,
+            lineHeight = 43.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "با VEYRA، مسیر تازه‌ای در دنیای وب بساز.",
+            color = Muted,
+            fontSize = 13.sp
+        )
+
+        Spacer(Modifier.height(27.dp))
+
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFF16445A), Color(0xFF17283F), Color(0xFF251E42))
+                    ),
+                    RoundedCornerShape(26.dp)
+                )
+                .padding(22.dp)
+        ) {
+            Column {
+                Text("YOUR WEB. YOUR WAY.", color = Cyan, fontSize = 11.sp, letterSpacing = 2.sp)
+                Spacer(Modifier.height(15.dp))
                 Text(
-                    "آماده‌ای چیزی رو کشف کنی؟",
+                    "آمادهٔ کشف چیزهای تازه‌ای؟",
                     color = Color.White,
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold
                 )
-                Text("یک آدرس وارد کن یا از میانبرها شروع کن.", color = Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(7.dp))
+                Text(
+                    "جست‌وجو کن، بگرد و دنیای موردعلاقه‌ات را پیدا کن.",
+                    color = Color(0xFFB4C7D9),
+                    fontSize = 12.sp,
+                    lineHeight = 20.sp
+                )
+                Spacer(Modifier.height(17.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(7.dp)
+                            .background(Cyan, CircleShape)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("یک تجربهٔ متفاوت از وب", color = Cyan, fontSize = 11.sp)
+                }
             }
         }
-        Spacer(Modifier.height(25.dp))
-        Text("دسترسی سریع", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+
+        Spacer(Modifier.height(30.dp))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("دسترسی سریع", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Text("SHORTCUTS", color = Muted, fontSize = 9.sp, letterSpacing = 1.2.sp)
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Shortcut("G", "Google", Modifier.weight(1f)) {
                 onOpen("https://www.google.com")
             }
@@ -650,14 +712,29 @@ private fun HomeContent(
                 onOpen("https://m.youtube.com")
             }
         }
+
+        Spacer(Modifier.height(27.dp))
+
+        Surface(
+            color = Color(0xFF101D2D),
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(17.dp)) {
+                Text("ساخته‌شده برای تو", color = Color.White, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    "تب‌های مستقل، نشانک‌ها و تاریخچه؛ همه در یک فضای یکپارچه.",
+                    color = Muted,
+                    fontSize = 11.sp,
+                    lineHeight = 18.sp
+                )
+            }
+        }
+
         Spacer(Modifier.height(25.dp))
-        Text("VEYRA Browser", color = Cyan, fontSize = 13.sp)
-        Text(
-            "مرورگر شخصی تو؛ با تب‌های مستقل و ابزارهای کاربردی.",
-            color = Muted,
-            fontSize = 12.sp
-        )
-        Spacer(Modifier.height(25.dp))
+        Text("VEYRA  •  EXPLORE WITHOUT LIMITS", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
+        Spacer(Modifier.height(15.dp))
     }
 }
 
@@ -670,20 +747,23 @@ private fun Shortcut(
 ) {
     Surface(
         modifier = modifier.clickable(onClick = onClick),
-        color = Panel,
-        shape = RoundedCornerShape(20.dp)
+        color = Color(0xFF142238),
+        shape = RoundedCornerShape(19.dp)
     ) {
         Column(
-            Modifier.padding(vertical = 16.dp),
+            Modifier.padding(vertical = 17.dp, horizontal = 5.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Surface(color = Color(0xFF18364A), shape = CircleShape, modifier = Modifier.size(42.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(letter, color = Cyan, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                }
+            Box(
+                Modifier
+                    .size(43.dp)
+                    .background(Color(0xFF1B3B50), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(letter, color = Cyan, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
             }
-            Spacer(Modifier.height(8.dp))
-            Text(title, color = Color.White, fontSize = 11.sp)
+            Spacer(Modifier.height(10.dp))
+            Text(title, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -753,10 +833,10 @@ private fun RowScope.NavItem(
         selected = selected,
         onClick = onClick,
         icon = {
-            Text(
-                symbol,
-                color = if (selected) Cyan else Muted,
-                fontSize = 19.sp
+            VeyraGlyph(
+                name = symbol,
+                selected = selected,
+                modifier = Modifier.size(23.dp)
             )
         },
         label = {
@@ -773,6 +853,82 @@ private fun RowScope.NavItem(
 }
 
 @Composable
+private fun VeyraGlyph(
+    name: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val tint = if (selected) Cyan else Muted
+
+    Canvas(modifier = modifier) {
+        val sx = size.width / 24f
+        val sy = size.height / 24f
+
+        fun point(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(x * sx, y * sy)
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
+            drawLine(tint, point(x1, y1), point(x2, y2), 1.8f * sx, cap = StrokeCap.Round)
+        }
+        fun circle(x: Float, y: Float, r: Float) {
+            drawCircle(tint, r * sx, point(x, y), style = Stroke(1.8f * sx))
+        }
+        fun path(vararg coords: Float) {
+            val p = androidx.compose.ui.graphics.Path()
+            p.moveTo(coords[0] * sx, coords[1] * sy)
+            var i = 2
+            while (i < coords.size) {
+                p.lineTo(coords[i] * sx, coords[i + 1] * sy)
+                i += 2
+            }
+            drawPath(p, tint, style = Stroke(1.8f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+
+        when (name) {
+            "home" -> {
+                path(3f, 10f, 12f, 3f, 21f, 10f)
+                path(5f, 9f, 5f, 21f, 19f, 21f, 19f, 9f)
+                path(10f, 21f, 10f, 14f, 14f, 14f, 14f, 21f)
+            }
+            "bookmark" -> {
+                path(6f, 3f, 18f, 3f, 18f, 21f, 12f, 17f, 6f, 21f, 6f, 3f)
+            }
+            "history" -> {
+                path(4f, 8f, 4f, 3f, 9f, 3f)
+                path(4f, 8f, 8f, 8f)
+                circle(12f, 12f, 8.5f)
+                path(12f, 7f, 12f, 12f, 16f, 14f)
+            }
+            "tabs" -> {
+                drawRoundRect(tint, point(3f, 6f), androidx.compose.ui.geometry.Size(15f * sx, 14f * sy), androidx.compose.ui.geometry.CornerRadius(2f * sx), style = Stroke(1.8f * sx))
+                drawRoundRect(tint, point(7f, 3f), androidx.compose.ui.geometry.Size(14f * sx, 14f * sy), androidx.compose.ui.geometry.CornerRadius(2f * sx), style = Stroke(1.8f * sx))
+            }
+            "settings" -> {
+                circle(12f, 12f, 8.5f)
+                circle(12f, 12f, 3f)
+                for (a in 0..7) {
+                    val angle = a * Math.PI / 4.0
+                    val x1 = 12f + (9f * kotlin.math.cos(angle)).toFloat()
+                    val y1 = 12f + (9f * kotlin.math.sin(angle)).toFloat()
+                    val x2 = 12f + (11f * kotlin.math.cos(angle)).toFloat()
+                    val y2 = 12f + (11f * kotlin.math.sin(angle)).toFloat()
+                    line(x1, y1, x2, y2)
+                }
+            }
+            "back" -> path(19f, 12f, 5f, 12f, 12f, 5f, 5f, 12f, 12f, 19f)
+            "forward" -> path(5f, 12f, 19f, 12f, 12f, 5f, 19f, 12f, 12f, 19f)
+            "refresh" -> {
+                path(20f, 7f, 20f, 3f, 16f, 3f)
+                path(20f, 3f, 15f, 8f)
+                path(19f, 11f, 19f, 12f, 18f, 17f, 14f, 20f, 8f, 19f, 4f, 15f, 4f, 9f, 7f, 5f, 11f, 4f)
+            }
+            "plus" -> {
+                line(12f, 4f, 12f, 20f)
+                line(4f, 12f, 20f, 12f)
+            }
+        }
+    }
+}
+
+@Composable
 private fun BrowserButton(
     symbol: String,
     label: String,
@@ -781,7 +937,11 @@ private fun BrowserButton(
 ) {
     TextButton(onClick = onClick, enabled = enabled) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(symbol, fontSize = 21.sp, color = Cyan)
+            VeyraGlyph(
+                name = symbol,
+                selected = true,
+                modifier = Modifier.size(23.dp)
+            )
             Text(label, fontSize = 9.sp, color = Muted)
         }
     }
